@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <title>通用刷题工具（单选+填空双模式）</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: system-ui, sans-serif;
+        }
+        body {
+            padding: 16px;
+            max-width: 750px;
+            margin: 0 auto;
+            background: #f7f8fa;
+        }
+        .card {
+            background: #fff;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 16px;
+            box-shadow: 0 1px 6px #eee;
+        }
+        h3 {
+            font-size: 22px;
+            margin-bottom: 12px;
+            color: #222;
+        }
+        textarea {
+            width: 100%;
+            height: 160px;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px;
+            resize: none;
+        }
+        .stat {
+            margin: 12px 0;
+            color: #555;
+            font-size: 15px;
+        }
+        .btn {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            margin: 6px 4px;
+            cursor: pointer;
+        }
+        .save-btn { background: #0066ff; color: white; }
+        .start-btn { background: #23c157; color: white; }
+        .clear-btn { background: #999; color: white; }
+        .opt-btn { 
+            background: #f0f7ff; 
+            color: #333; 
+            width: 100%; 
+            text-align: left; 
+            margin: 8px 0;
+        }
+        .opt-btn:hover { background: #e0efff; }
+        .correct { background: #e8f8e8; color: #00b42a; }
+        .wrong { background: #fff2f2; color: #f53f3f; }
+        .next-btn { background: #0066ff; color: white; margin-top: 15px; }
+        .question-box {
+            font-size: 20px;
+            line-height: 1.6;
+            margin: 16px 0;
+            color: #111;
+        }
+        .answer-tips {
+            font-size: 17px;
+            color: #00b42a;
+            margin: 10px 0;
+            padding: 12px;
+            background: #e8f8e8;
+            border-radius: 6px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h3>导入题库（两种格式均可）</h3>
+    <textarea id="quesInput" placeholder="填空格式：海淀区面积###430.77平方公里
+单选格式：海淀区最高峰###A.香山|B.阳台山妙高峰|C.玉泉山|D.万寿山###B"></textarea>
+    <div>
+        <button class="btn save-btn" onclick="appendQues()">追加导入题目</button>
+        <button class="btn start-btn" onclick="getNextQuestion()">开始刷题</button>
+        <button class="btn clear-btn" onclick="clearAllData()">清空全部题库+错题</button>
+    </div>
+    <div class="stat">
+        总题库数量：<span id="allCount">0</span> 道 | 错题数量：<span id="wrongCount">0</span> 道
+    </div>
+</div>
+
+<div class="card" id="studyBox" style="display: none;">
+    <div class="question-box" id="qText"></div>
+    <div id="optBox"></div> <!-- 选项容器 -->
+    <div class="answer-tips" id="answerTips"></div> <!-- 答案提示 -->
+    <button class="btn next-btn" onclick="nextStep()" style="display: none;">下一题</button>
+</div>
+
+<script>
+const ALL_KEY = "general_all_ques";
+const WRONG_KEY = "general_wrong_ques";
+let allQuestionList = JSON.parse(localStorage.getItem(ALL_KEY)) || [];
+let wrongQuestionList = JSON.parse(localStorage.getItem(WRONG_KEY)) || [];
+let currentQues = null;
+let isAnswered = false; // 是否已答题
+
+// 更新统计
+function refreshStat() {
+    document.getElementById("allCount").innerText = allQuestionList.length;
+    document.getElementById("wrongCount").innerText = wrongQuestionList.length;
+}
+refreshStat();
+
+// 追加导入题目
+function appendQues() {
+    const inputText = document.getElementById("quesInput").value.trim();
+    if (!inputText) return alert("请粘贴题目内容！");
+    const lineArr = inputText.split("\n");
+    lineArr.forEach(line => {
+        const item = line.trim();
+        if (!item) return;
+        const splitArr = item.split("###");
+        if (splitArr.length < 2) return;
+        
+        // 去重
+        const exist = allQuestionList.some(q => q.question === splitArr[0].trim());
+        if (!exist) {
+            let quesObj = {
+                question: splitArr[0].trim(),
+                type: splitArr.length === 2 ? "fill" : "single", // 填空/单选
+                answer: splitArr[1].trim()
+            };
+            if (splitArr.length === 3) {
+                quesObj.options = splitArr[1].trim().split("|"); // 拆分选项
+                quesObj.correctOpt = splitArr[2].trim(); // 正确选项字母
+            }
+            allQuestionList.push(quesObj);
+        }
+    })
+    localStorage.setItem(ALL_KEY, JSON.stringify(allQuestionList));
+    refreshStat();
+    document.getElementById("quesInput").value = "";
+    alert("题目导入完成，点击【开始刷题】即可");
+}
+
+// 清空全部数据
+function clearAllData() {
+    if (!confirm("确认清空所有题库和错题记录？")) return;
+    allQuestionList = [];
+    wrongQuestionList = [];
+    localStorage.setItem(ALL_KEY, JSON.stringify(allQuestionList));
+    localStorage.setItem(WRONG_KEY, JSON.stringify(wrongQuestionList));
+    refreshStat();
+    document.getElementById("studyBox").style.display = "none";
+    alert("已清空，可导入新题目");
+}
+
+// 获取下一题
+function getNextQuestion() {
+    if (allQuestionList.length === 0) return alert("暂无题库，请先导入题目！");
+    
+    isAnswered = false;
+    const unFinishList = allQuestionList.filter(item => !item.finished);
+    let targetList = unFinishList.length > 0 ? unFinishList : wrongQuestionList;
+    
+    if (targetList.length === 0) {
+        alert("恭喜！所有题目全部刷完！");
+        document.getElementById("studyBox").style.display = "none";
+        return;
+    }
+
+    // 10题掺2道错题（20%概率）
+    let randomRate = Math.random();
+    if (unFinishList.length > 0 && randomRate < 0.2 && wrongQuestionList.length > 0) {
+        const randomIdx = Math.floor(Math.random() * wrongQuestionList.length);
+        currentQues = wrongQuestionList[randomIdx];
+    } else {
+        const randomIdx = Math.floor(Math.random() * targetList.length);
+        currentQues = targetList[randomIdx];
+    }
+
+    // 渲染题目
+    renderQuestion();
+}
+
+// 渲染题目（区分填空/单选）
+function renderQuestion() {
+    document.getElementById("qText").innerText = currentQues.question;
+    const optBox = document.getElementById("optBox");
+    const answerTips = document.getElementById("answerTips");
+    const nextBtn = document.querySelector(".next-btn");
+    
+    optBox.innerHTML = "";
+    answerTips.style.display = "none";
+    nextBtn.style.display = "none";
+    document.getElementById("studyBox").style.display = "block";
+
+    // 单选题型
+    if (currentQues.type === "single") {
+        currentQues.options.forEach(opt => {
+            const btn = document.createElement("button");
+            btn.className = "btn opt-btn";
+            btn.innerText = opt;
+            btn.dataset.opt = opt.split(".")[0]; // 提取选项字母（A/B/C/D）
+            btn.onclick = () => checkAnswer(btn);
+            optBox.appendChild(btn);
+        });
+    } 
+    // 填空题型
+    else {
+        const tip = document.createElement("div");
+        tip.innerText = `正确答案：${currentQues.answer}`;
+        tip.style.padding = "12px";
+        tip.style.background = "#f0f7ff";
+        tip.style.borderRadius = "6px";
+        optBox.appendChild(tip);
+        
+        // 填空直接显示答案，加下一题按钮
+        nextBtn.style.display = "block";
+        answerTips.innerText = "填空题型，记住答案后点击下一题";
+        answerTips.style.display = "block";
+    }
+}
+
+// 检查选择题答案
+function checkAnswer(btn) {
+    if (isAnswered) return;
+    isAnswered = true;
+    const selectedOpt = btn.dataset.opt;
+    const correctOpt = currentQues.correctOpt;
+    const answerTips = document.getElementById("answerTips");
+    const nextBtn = document.querySelector(".next-btn");
+
+    // 标记对错
+    if (selectedOpt === correctOpt) {
+        btn.className = "btn opt-btn correct";
+        answerTips.innerText = `回答正确！正确答案：${correctOpt}（${currentQues.answer.split("|").find(o => o.startsWith(correctOpt))}）`;
+        answerTips.style.display = "block";
+        // 答对标记完成，移出错题
+        allQuestionList.forEach(item => {
+            if (item.question === currentQues.question) item.finished = true;
+        });
+        wrongQuestionList = wrongQuestionList.filter(item => item.question !== currentQues.question);
+    } else {
+        btn.className = "btn opt-btn wrong";
+        // 标红错误，标绿正确
+        document.querySelectorAll(".opt-btn").forEach(optBtn => {
+            if (optBtn.dataset.opt === correctOpt) {
+                optBtn.className = "btn opt-btn correct";
+            }
+        });
+        answerTips.innerText = `回答错误！正确答案：${correctOpt}（${currentQues.answer.split("|").find(o => o.startsWith(correctOpt))}）`;
+        answerTips.style.display = "block";
+        // 答错加入错题（去重）
+        const isExist = wrongQuestionList.some(item => item.question === currentQues.question);
+        if (!isExist) wrongQuestionList.push(currentQues);
+    }
+
+    // 保存数据
+    localStorage.setItem(ALL_KEY, JSON.stringify(allQuestionList));
+    localStorage.setItem(WRONG_KEY, JSON.stringify(wrongQuestionList));
+    refreshStat();
+    nextBtn.style.display = "block"; // 显示下一题按钮
+}
+
+// 下一题
+function nextStep() {
+    getNextQuestion();
+}
+</script>
+</body>
+</html>
